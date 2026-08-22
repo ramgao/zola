@@ -161,10 +161,18 @@ impl Site {
         self.live_reload = Some(live_reload_port);
     }
 
-    /// Reloads the templates and rebuild the site without re-markdown the Markdown.
+    /// Reloads the templates and rebuilds the site.
     pub fn reload_templates(&mut self) -> Result<()> {
+        let had_components = self.tera.get_component_names().next().is_some();
         self.tera = load_tera(&self.base_path, &self.config)?;
-        tpls::register_early_global_fns(self);
+
+        // Components can be rendered in Markdown, whose raw source is discarded after loading.
+        if had_components || self.tera.get_component_names().next().is_some() {
+            self.load()?;
+        } else {
+            tpls::register_early_global_fns(self);
+        }
+
         // TODO: be smarter than that, no need to recompile sass for example
         self.build()
     }

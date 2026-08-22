@@ -8,11 +8,39 @@ use ahash::AHashMap;
 use common::{build_site, build_site_with_setup, test_site_path};
 use config::TaxonomyConfig;
 use content::Page;
+use fs_err as fs;
 use site::Site;
 use site::sitemap;
+use tempfile::tempdir;
 use tera::Value;
 use tera::value::Key;
 use utils::types::InsertAnchor;
+
+#[test]
+fn reload_templates_rerenders_markdown_components() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir_all(root.join("content")).unwrap();
+    fs::create_dir_all(root.join("templates/components")).unwrap();
+    fs::write(root.join("config.toml"), "base_url = \"https://example.com\"\n").unwrap();
+    fs::write(root.join("content/_index.md"), "+++\n+++\n{{ <greeting /> }}\n").unwrap();
+    fs::write(root.join("templates/index.html"), "{{ section.content | safe }}\n").unwrap();
+
+    let component = root.join("templates/components/greeting.html");
+    fs::write(&component, "{% component greeting() %}before{% endcomponent greeting %}\n").unwrap();
+
+    let mut site = Site::new(root, root.join("config.toml")).unwrap();
+    site.load().unwrap();
+    let section_path = root.join("content/_index.md");
+    assert!(site.library.sections[&section_path].content.contains("before"));
+
+    fs::write(&component, "{% component greeting() %}after{% endcomponent greeting %}\n").unwrap();
+    site.reload_templates().unwrap();
+
+    let content = &site.library.sections[&section_path].content;
+    assert!(content.contains("after"));
+    assert!(!content.contains("before"));
+}
 
 #[test]
 fn can_parse_site() {
